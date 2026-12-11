@@ -373,17 +373,37 @@ let CODE = hashP.has('g') ? dec(hashP.get('g')) : null;
 if (!CODE && (hashP.has('demo') || params.has('demo'))) CODE = 'DEMO2026';
 addEventListener('hashchange', () => location.reload());
 
-/* ---------- audio sintetizzato ---------- */
+/* ---------- audio: suoni veri (CC0, Freesound) + fruscio sintetizzato per la grattata ---------- */
 let ac, master, muted = false;
-function audio(){ if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); master = ac.createGain(); master.gain.value = .9; master.connect(ac.destination); } if (ac.state === 'suspended') ac.resume(); return ac; }
+function makeCtx(){ if (ac) return ac; const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); master = ac.createGain(); master.gain.value = .95; master.connect(ac.destination); return ac; }
+function audio(){ const a = makeCtx(); if (a && a.state === 'suspended') a.resume(); return a; }
+const SFX_VOL = { tap1:.85, tap2:1, open:.95, whoosh:.5, flip:.55, reveal:.9, click:.45 };
+const buffers = {};
+if (CODE) { const a = makeCtx(); if (a) Object.keys(SFX_VOL).forEach(k => {
+  fetch('assets/sfx/' + k + '.mp3').then(r => r.arrayBuffer()).then(b => new Promise((res, rej) => a.decodeAudioData(b, res, rej))).then(buf => { buffers[k] = buf; }).catch(() => {});
+}); }
+function play(k, vol=1, rate=1, delay=0){ const a = audio(); if (!a || muted) return true; const b = buffers[k]; if (!b) return false;
+  const s = a.createBufferSource(), g = a.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = (SFX_VOL[k] || 1) * vol; s.connect(g).connect(master); s.start(a.currentTime + delay); return true; }
 function tone(f, t0, dur, type='sine', vol=.15, slide){ const a = audio(); if (!a || muted) return; const t = a.currentTime + t0; const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t+dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t+.012); g.gain.exponentialRampToValueAtTime(.0001, t+dur); o.connect(g).connect(master); o.start(t); o.stop(t+dur+.05); }
+// fruscio della grattata: rumore filtrato, il volume segue la velocità del dito
+let scr = null;
+function scratchNoise(speed){ const a = audio(); if (!a) return;
+  if (!scr) { const len = a.sampleRate, nb = a.createBuffer(1, len, a.sampleRate), d = nb.getChannelData(0); for (let i=0;i<len;i++) d[i] = Math.random()*2-1;
+    const src = a.createBufferSource(); src.buffer = nb; src.loop = true;
+    const hp = a.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1200;
+    const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = .7;
+    const g = a.createGain(); g.gain.value = 0; src.connect(hp).connect(bp).connect(g).connect(master); src.start(); scr = { g, bp }; }
+  const t = a.currentTime, target = muted ? 0 : clamp(speed * .09, 0, .32);
+  scr.g.gain.setTargetAtTime(target, t, .015); scr.bp.frequency.setTargetAtTime(2600 + clamp(speed, 0, 3) * 900, t, .03);
+  clearTimeout(scr.to); scr.to = setTimeout(() => scr && scr.g.gain.setTargetAtTime(0, ac.currentTime, .04), 70); }
+function scratchStop(){ if (scr) scr.g.gain.setTargetAtTime(0, ac.currentTime, .05); }
 const sfx = {
-  thud(n){ tone(110 - n*12, 0, .35, 'sine', .45, 50); tone(220, 0, .08, 'triangle', .12); },
-  open(){ [523.25,659.25,783.99,1046.5,1318.5,1568].forEach((f,i)=>{ tone(f, i*.075, 1.6, 'triangle', .07); tone(f*2, i*.075+.02, .9, 'sine', .025); }); tone(80, 0, .6, 'sine', .35, 40); },
-  flip(){ tone(600, 0, .18, 'sine', .06, 1400); },
-  scratch(){ tone(rand(2400,3600), 0, .04, 'square', .012); },
-  win(){ [1046.5,1318.5,1568,2093].forEach((f,i)=>tone(f, i*.09, 1.2, 'triangle', .07)); for (let i=0;i<10;i++) tone(rand(2000,4200), .35+i*.06, .25, 'sine', .03); },
-  pop(){ tone(900, 0, .09, 'sine', .08, 1500); }
+  thud(n){ play(n === 1 ? 'tap1' : 'tap2', 1, n === 1 ? 1 : .94) || (tone(110 - n*12, 0, .35, 'sine', .45, 50), tone(220, 0, .08, 'triangle', .12)); },
+  open(){ play('open') || [523.25,659.25,783.99,1046.5,1318.5,1568].forEach((f,i)=>tone(f, i*.075, 1.6, 'triangle', .07)); },
+  whoosh(v=1, r=1){ play('whoosh', v, r); },
+  flip(){ play('flip') || tone(600, 0, .18, 'sine', .06, 1400); },
+  win(){ play('reveal') || [1046.5,1318.5,1568,2093].forEach((f,i)=>tone(f, i*.09, 1.2, 'triangle', .07)); },
+  pop(){ play('click') || tone(900, 0, .09, 'sine', .08, 1500); }
 };
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch(e){} };
 $('#mute').onclick = () => { muted = !muted; $('#wave').style.display = muted ? 'none' : ''; $('#x').style.display = muted ? '' : 'none'; };
@@ -546,7 +566,7 @@ function emergeCard(by){
   const cr = cardWrap.getBoundingClientRect();
   const fromY = by - (cr.top + cr.height/2), peakY = fromY - 190;
   const t0 = performance.now(), D = 1750;
-  spinning = true;
+  spinning = true; sfx.whoosh(.9, .9); setTimeout(() => sfx.whoosh(.6, 1.15), 750);
   const step = now => {
     const p = Math.min(1, (now - t0) / D);
     let y, s;
@@ -596,19 +616,19 @@ function initScratch(){
   ctx.fillText('✦ GRATTA QUI ✦', w/2 + h*.045, h/2 + 1);
   cv.parentElement.classList.add('ready');
   ctx.globalCompositeOperation = 'destination-out'; ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(26, h*.42);
-  let down = false, last = null, moves = 0;
+  let down = false, last = null, moves = 0, lastT = 0;
   const pos = e => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * w / b.width, y: (e.clientY - b.top) * h / b.height }; };
   const check = () => { const d = ctx.getImageData(0,0,cv.width,cv.height).data; let clear = 0, tot = 0; for (let i=3;i<d.length;i+=4*24){ tot++; if (d[i] < 120) clear++; } if (clear/tot > .48) reveal(); };
-  cv.addEventListener('pointerdown', e => { down = true; scratchTap = true; cv.setPointerCapture(e.pointerId); last = pos(e); ctx.beginPath(); ctx.arc(last.x, last.y, ctx.lineWidth/2, 0, 6.283); ctx.fill(); e.stopPropagation(); });
-  cv.addEventListener('pointermove', e => { if (!down || revealed) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; if (++moves % 3 === 0) sfx.scratch(); if (moves % 8 === 0) { check(); buzz(4); } });
-  const up = () => { if (!down) return; down = false; check(); };
+  cv.addEventListener('pointerdown', e => { down = true; scratchTap = true; lastT = e.timeStamp; cv.setPointerCapture(e.pointerId); last = pos(e); ctx.beginPath(); ctx.arc(last.x, last.y, ctx.lineWidth/2, 0, 6.283); ctx.fill(); e.stopPropagation(); });
+  cv.addEventListener('pointermove', e => { if (!down || revealed) return; const p = pos(e); const dt = Math.max(8, e.timeStamp - lastT); scratchNoise(Math.hypot(p.x - last.x, p.y - last.y) / dt); lastT = e.timeStamp; ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; ++moves; if (moves % 8 === 0) { check(); buzz(4); } });
+  const up = () => { scratchStop(); if (!down) return; down = false; check(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   window.__scratchAll = () => { ctx.fillRect(0,0,w,h); reveal(); };
 }
 
 function reveal(){
   if (revealed) return; revealed = true; revealedAt = performance.now();
-  $('#scratch').classList.add('gone'); sfx.win(); buzz([30,50,30,50,80]);
+  $('#scratch').classList.add('gone'); scratchStop(); sfx.win(); buzz([30,50,30,50,80]);
   const r = card.getBoundingClientRect(); burst(r.left + r.width/2, r.top + r.height*.6, 120, 15); setTimeout(() => rain(180), 250);
   setHint(cardHint, 'Tocca il codice per copiarlo');
   $('#actions').classList.add('show');
@@ -624,7 +644,7 @@ const cue = document.createElement('button'); cue.className = 'cue'; cue.id = 'c
 cue.onclick = () => $('#letterSec').scrollIntoView({ behavior: 'smooth' });
 const paper = $('#paper');
 paper.querySelectorAll('.l').forEach((el,i) => el.style.transitionDelay = (0.5 + i*0.45) + 's');
-new IntersectionObserver((es, ob) => { es.forEach(e => { if (e.isIntersecting) { paper.classList.add('in'); cue.classList.remove('show'); ob.disconnect(); setTimeout(() => rain(60), 3600); } }); }, { root: app, threshold: .35 }).observe(paper);
+new IntersectionObserver((es, ob) => { es.forEach(e => { if (e.isIntersecting) { paper.classList.add('in'); sfx.whoosh(.35, .7); cue.classList.remove('show'); ob.disconnect(); setTimeout(() => rain(60), 3600); } }); }, { root: app, threshold: .35 }).observe(paper);
 app.addEventListener('scroll', () => { if (app.scrollTop > 60) { interacted = true; cue.classList.remove('show'); } }, { passive: true });
 $('#again').onclick = () => location.reload();
 
