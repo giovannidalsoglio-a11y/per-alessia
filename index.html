@@ -58,7 +58,6 @@ button{ font:inherit; color:inherit; border:0; background:none; cursor:pointer; 
 .bob,.shake{ position:absolute; inset:0; transform-style:preserve-3d; }
 .bob{ animation:bob 3.2s ease-in-out infinite; }
 @keyframes bob{ 50%{ transform:translateY(-9px); } }
-.shake.s1{ animation:shake1 .55s ease; } .shake.s2{ animation:shake2 .7s ease; }
 @keyframes shake1{ 0%,100%{transform:none} 15%{transform:translateY(-10px) rotateZ(-5deg)} 35%{transform:rotateZ(5deg)} 55%{transform:rotateZ(-3deg)} 75%{transform:rotateZ(2deg)} }
 @keyframes shake2{ 0%,100%{transform:none} 12%{transform:translateY(-34px) rotateZ(-8deg)} 30%{transform:translateY(0) rotateZ(7deg) scale(1.04,.95)} 48%{transform:rotateZ(-6deg)} 66%{transform:rotateZ(4deg)} 84%{transform:rotateZ(-2deg)} }
 .shadow{ position:absolute; left:50%; top:78%; width:210px; height:40px; margin-left:-105px; border-radius:50%; background:radial-gradient(closest-side, rgba(0,0,0,.65), transparent); filter:blur(4px); }
@@ -84,7 +83,6 @@ button{ font:inherit; color:inherit; border:0; background:none; cursor:pointer; 
 .box3d.open .b-glow{ opacity:1; }
 
 .lid{ position:absolute; left:0; top:0; transform-style:preserve-3d; transform:translateY(-86px); transition:transform 1.15s cubic-bezier(.25,.9,.3,1), opacity .5s ease .55s; }
-.box3d.open .lid{ transform:translate3d(90px,-330px,60px) rotateX(55deg) rotateZ(38deg); opacity:0; }
 .lt{ width:164px; height:164px; margin:-82px 0 0 -82px; transform:rotateX(90deg) translateZ(17px);
   background:
     linear-gradient(90deg, transparent 43%, #b08636 43%, #f6e3a8 48%, #d1a752 53%, #9b7531 57%, transparent 57%),
@@ -109,7 +107,8 @@ button{ font:inherit; color:inherit; border:0; background:none; cursor:pointer; 
 .hero .eyebrow{ opacity:0; transform:translateY(-8px); transition:opacity .8s ease .9s, transform .8s ease .9s; margin-bottom:28px; }
 #main.show .hero .eyebrow{ opacity:1; transform:none; }
 
-.card-wrap{ perspective:1100px; --cw:min(88vw,380px); }
+.card-wrap{ perspective:1100px; --cw:min(88vw,380px); will-change:transform,opacity; }
+#main.show .card-wrap.pre{ opacity:0; }
 .card-wrap.emerge{ animation:emerge 1.5s cubic-bezier(.2,.85,.25,1.08) both; }
 @keyframes emerge{
   0%{ transform:translateY(var(--fromY,120px)) scale(.18) rotateX(75deg); opacity:0; }
@@ -152,9 +151,10 @@ button{ font:inherit; color:inherit; border:0; background:none; cursor:pointer; 
 .back-body{ position:absolute; left:7%; right:7%; top:36%; bottom:8%; display:flex; flex-direction:column; justify-content:space-between; }
 .back-body small{ font-size:calc(var(--cw) * .024); letter-spacing:.32em; color:var(--gold2); font-weight:600; }
 .scratch{ position:relative; height:calc(var(--cw) * .17); border-radius:calc(var(--cw) * .025); background:linear-gradient(180deg,#f8f3e9,#ece3d1); display:flex; align-items:center; justify-content:center; overflow:hidden; box-shadow:0 0 0 1px rgba(212,173,91,.5); }
-.code{ font-weight:700; color:#15281f; font-size:calc(var(--cw) * .068); letter-spacing:.18em; padding-left:.18em; font-variant-numeric:tabular-nums; }
+.code{ visibility:hidden; font-weight:700; color:#15281f; font-size:calc(var(--cw) * .068); letter-spacing:.18em; padding-left:.18em; font-variant-numeric:tabular-nums; }
 #scratch{ position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:grab; transition:opacity .8s ease; }
 #scratch.gone{ opacity:0; pointer-events:none; }
+.scratch.ready .code{ visibility:visible; }
 .fine{ font-size:calc(var(--cw) * .028); color:rgba(243,237,226,.6); letter-spacing:.02em; line-height:1.4; }
 .fine b{ color:var(--gold1); font-weight:600; }
 
@@ -402,7 +402,7 @@ function rain(n=160){ for (let i=0;i<n;i++) parts.push({ x: rand(0,W), y: rand(-
 /* ---------- tilt della carta ---------- */
 const card = $('#card'), cardInner = $('#cardInner');
 let taps = 0, opened = false, flipped = false, revealed = false, interacted = false;
-let tiltOn = false, tx = 0, ty = 0, cx = 0, cy = 0, pcx = 99, pcy = 99, lastInput = -1e9;
+let tiltOn = false, tx = 0, ty = 0, cx = 0, cy = 0, pcx = 99, pcy = 99, lastInput = -1e9, spinDeg = 0, spinning = false, cardReady = false;
 addEventListener('pointermove', e => {
   if (!tiltOn || e.pointerType === 'touch' && flipped && !revealed) return;
   const r = card.getBoundingClientRect(); if (!r.width) return;
@@ -411,7 +411,12 @@ addEventListener('pointermove', e => {
   lastInput = performance.now();
 });
 let gyro = false;
-function onOrient(e){ if (e.gamma == null) return; gyro = true; tx = clamp(e.gamma, -30, 30) * .65; ty = clamp((e.beta||45) - 45, -30, 30) * -.5; lastInput = performance.now(); }
+let gb = null, gg = null;
+function onOrient(e){ if (e.gamma == null || e.beta == null) return; gyro = true;
+  // calibrazione: la posizione "neutra" è come la tiene lei, e si ri-centra da sola piano piano
+  if (gb === null) { gb = e.beta; gg = e.gamma; }
+  gb += (e.beta - gb) * .012; gg += (e.gamma - gg) * .012;
+  tx = clamp(e.gamma - gg, -22, 22) * .7; ty = clamp(e.beta - gb, -22, 22) * -.55; lastInput = performance.now(); }
 function askGyro(){ try { if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') DeviceOrientationEvent.requestPermission().then(s => { if (s === 'granted') addEventListener('deviceorientation', onOrient); }).catch(()=>{}); else addEventListener('deviceorientation', onOrient); } catch(e){} }
 
 function frame(t){
@@ -431,11 +436,12 @@ function frame(t){
   const now = performance.now();
   let gx = tx, gy = ty;
   if (!tiltOn || (flipped && !revealed)) { gx = 0; gy = 0; }
-  else if (now - lastInput > 2200) { gx = Math.sin(t/1500) * 11; gy = Math.cos(t/2100) * 6; }
+  else if (now - lastInput > 2200) { gx = Math.sin(t/1700) * 7; gy = Math.cos(t/2300) * 4; }
+  if (flipped && revealed) { gx *= .5; gy *= .5; }
   cx += (gx - cx) * .07; cy += (gy - cy) * .07;
-  if (opened && (Math.abs(cx - pcx) > .01 || Math.abs(cy - pcy) > .01)) { pcx = cx; pcy = cy;
+  if (opened && (spinning || Math.abs(cx - pcx) > .01 || Math.abs(cy - pcy) > .01)) { pcx = cx; pcy = cy;
     const cs = card.style;
-    cs.setProperty('--ry', cx.toFixed(2)+'deg'); cs.setProperty('--rx', cy.toFixed(2)+'deg');
+    cs.setProperty('--ry', (cx + spinDeg).toFixed(2)+'deg'); cs.setProperty('--rx', cy.toFixed(2)+'deg');
     cs.setProperty('--hx', (50 + cx*3).toFixed(1)+'%'); cs.setProperty('--hy', (50 - cy*3).toFixed(1)+'%');
     cs.setProperty('--gx', (50 + cx*3.2).toFixed(1)+'%'); cs.setProperty('--gy', (30 - cy*4).toFixed(1)+'%'); }
   requestAnimationFrame(frame);
@@ -480,7 +486,7 @@ boxStage.addEventListener('click', () => {
   taps++;
   if (taps < 3) {
     sfx.thud(taps); buzz(taps === 1 ? 40 : [40,30,60]);
-    shake.className = 'shake'; void shake.offsetWidth; shake.classList.add(taps === 1 ? 's1' : 's2');
+    shakeBox(taps);
     setHint(introHint, tapLines[taps-1]);
     const r = boxStage.getBoundingClientRect(); burst(r.left + r.width/2, r.top + r.height*.45, 14*taps, 6);
     return;
@@ -488,35 +494,92 @@ boxStage.addEventListener('click', () => {
   openBox();
 });
 
+const ease = {
+  outCubic: p => 1 - Math.pow(1 - p, 3),
+  inOutCubic: p => p < .5 ? 4*p*p*p : 1 - Math.pow(-2*p + 2, 3) / 2,
+  inOutSine: p => -(Math.cos(Math.PI * p) - 1) / 2,
+  outBack: p => { const c1 = 1.4, c3 = c1 + 1; return 1 + c3*Math.pow(p-1,3) + c1*Math.pow(p-1,2); }
+};
+const lid = $('#lid');
+
+function shakeBox(n){
+  const k = n === 1 ? 1 : 2.1;
+  shake.animate([
+    { transform:'none' },
+    { transform:`translateY(${4*k}px) scale(${1+.05*k},${1-.07*k})`, offset:.14 },
+    { transform:`translateY(${-20*k}px) scale(${1-.03*k},${1+.05*k}) rotateZ(${-4*k}deg)`, offset:.38 },
+    { transform:`translateY(0) scale(${1+.04*k},${1-.05*k}) rotateZ(${3*k}deg)`, offset:.6 },
+    { transform:`rotateZ(${-1.6*k}deg)`, offset:.78 },
+    { transform:`rotateZ(${.6*k}deg)`, offset:.9 },
+    { transform:'none' }
+  ], { duration: 560 + 160*(n-1), easing:'ease-out' });
+}
+
 function openBox(){
   opened = true;
-  sfx.open(); buzz([60,40,120]);
-  intro.classList.add('opening'); boxStage.classList.add('open-light'); box3d.classList.add('open');
+  buzz(30);
   const r = boxStage.getBoundingClientRect();
-  const bx = r.left + r.width/2, by = r.top + r.height*.42;
-  setTimeout(() => burst(bx, by, 170, 17), 120);
+  const bx = r.left + r.width/2, by = r.top + r.height*.40;
+  // 1. anticipazione: il pacco si schiaccia
+  shake.animate([{ transform:'none' }, { transform:'translateY(10px) scale(1.12,.84)' }], { duration:230, easing:'cubic-bezier(.5,0,.75,0)', fill:'forwards' });
   setTimeout(() => {
-    main.classList.add('show');
-    const cr = cardWrap.getBoundingClientRect();
-    cardWrap.style.setProperty('--fromY', (by - (cr.top + cr.height/2)) + 'px');
-    cardWrap.classList.add('emerge');
-  }, 380);
-  setTimeout(() => { boxStage.classList.add('leave'); }, 1100);
-  setTimeout(() => { intro.classList.add('gone'); tiltOn = true; setHint(cardHint, gyro || matchMedia('(pointer:coarse)').matches ? 'Inclina il telefono ✦ tocca la carta per girarla' : 'Muovi il mouse ✦ clicca la carta per girarla'); }, 1900);
+    // 2. esplode: rimbalzo + coperchio che vola via ad arco
+    sfx.open(); buzz([60,40,120]);
+    shake.animate([{ transform:'translateY(10px) scale(1.12,.84)' }, { transform:'translateY(-16px) scale(.94,1.08)', offset:.35 }, { transform:'none' }], { duration:650, easing:'cubic-bezier(.2,.8,.2,1)', fill:'forwards' });
+    lid.animate([
+      { transform:'translateY(-86px)', opacity:1 },
+      { transform:'translate3d(6px,-200px,20px) rotateX(-16deg) rotateZ(-10deg)', opacity:1, offset:.3 },
+      { transform:'translate3d(140px,-270px,60px) rotateX(-40deg) rotateZ(40deg)', opacity:1, offset:.58 },
+      { transform:'translate3d(250px,60px,90px) rotateX(-75deg) rotateZ(95deg)', opacity:0 }
+    ], { duration:1400, easing:'cubic-bezier(.3,.6,.45,1)', fill:'forwards' });
+    intro.classList.add('opening'); boxStage.classList.add('open-light'); box3d.classList.add('open');
+    burst(bx, by, 170, 17);
+    setTimeout(() => emergeCard(by), 160);
+    setTimeout(() => boxStage.classList.add('leave'), 950);
+  }, 230);
+}
+
+// 3. la carta esce dal pacco, sale, gira su se stessa e si posa al centro
+function emergeCard(by){
+  main.classList.add('show');
+  initScratch();
+  const cr = cardWrap.getBoundingClientRect();
+  const fromY = by - (cr.top + cr.height/2), peakY = fromY - 190;
+  const t0 = performance.now(), D = 1750;
+  spinning = true;
+  const step = now => {
+    const p = Math.min(1, (now - t0) / D);
+    let y, s;
+    if (p < .38) { const q = ease.outCubic(p / .38); y = fromY + (peakY - fromY) * q; s = .28 + .3 * q; }
+    else { const q = ease.inOutCubic((p - .38) / .62); y = peakY * (1 - q); s = .58 + .42 * ease.outBack(q); }
+    cardWrap.style.transform = `translate3d(0,${y.toFixed(1)}px,0) scale(${s.toFixed(3)})`;
+    cardWrap.style.opacity = Math.min(1, p / .1);
+    spinDeg = 360 * ease.inOutSine(p);
+    if (p < 1) requestAnimationFrame(step);
+    else {
+      cardWrap.style.transform = ''; spinDeg = 0; spinning = false; pcx = 99;
+      cardReady = true; tiltOn = true; intro.classList.add('gone');
+      setHint(cardHint, gyro || matchMedia('(pointer:coarse)').matches ? 'Inclina il telefono ✦ tocca la carta per girarla' : 'Muovi il mouse ✦ clicca la carta per girarla');
+    }
+  };
+  cardWrap.style.opacity = 0;
+  requestAnimationFrame(step);
 }
 
 /* =========================================================
    2) LA CARTA: gira + gratta
    ========================================================= */
 card.addEventListener('click', e => {
-  if (!opened) return;
+  if (!cardReady) return;
   if (flipped && !revealed) return;
-  if (revealed && e.target.closest('#scratchBox')) { copyText(CODE); toast('Codice copiato ✓'); sfx.pop(); return; }
+  if (scratchTap) { scratchTap = false; return; }
+  if (revealed && e.target.closest('#scratchBox')) { if (performance.now() - revealedAt < 700) return; copyText(CODE); toast('Codice copiato ✓'); sfx.pop(); return; }
   flipped = !flipped; cardInner.classList.toggle('flipped', flipped); sfx.flip(); buzz(15);
+  cardWrap.animate([{ transform:'none' }, { transform:'translateY(-14px) scale(1.06)', offset:.45 }, { transform:'none' }], { duration:950, easing:'cubic-bezier(.4,0,.2,1)' });
   if (flipped && !revealed) { setTimeout(initScratch, 250); setHint(cardHint, 'Gratta l’oro per scoprire il codice'); }
 });
 
-let scratchReady = false;
+let scratchReady = false, revealedAt = 0, scratchTap = false;
 function initScratch(){
   if (scratchReady) return; scratchReady = true;
   const cv = $('#scratch'), r = cv.getBoundingClientRect(), dpr = Math.min(devicePixelRatio||1, 2);
@@ -531,11 +594,12 @@ function initScratch(){
   ctx.fillStyle = 'rgba(70,46,10,.8)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `700 ${Math.round(h*.24)}px Inter, sans-serif`; try { ctx.letterSpacing = Math.round(h*.09)+'px'; } catch(e){}
   ctx.fillText('✦ GRATTA QUI ✦', w/2 + h*.045, h/2 + 1);
+  cv.parentElement.classList.add('ready');
   ctx.globalCompositeOperation = 'destination-out'; ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(26, h*.42);
   let down = false, last = null, moves = 0;
   const pos = e => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * w / b.width, y: (e.clientY - b.top) * h / b.height }; };
   const check = () => { const d = ctx.getImageData(0,0,cv.width,cv.height).data; let clear = 0, tot = 0; for (let i=3;i<d.length;i+=4*24){ tot++; if (d[i] < 120) clear++; } if (clear/tot > .48) reveal(); };
-  cv.addEventListener('pointerdown', e => { down = true; cv.setPointerCapture(e.pointerId); last = pos(e); ctx.beginPath(); ctx.arc(last.x, last.y, ctx.lineWidth/2, 0, 6.283); ctx.fill(); e.stopPropagation(); });
+  cv.addEventListener('pointerdown', e => { down = true; scratchTap = true; cv.setPointerCapture(e.pointerId); last = pos(e); ctx.beginPath(); ctx.arc(last.x, last.y, ctx.lineWidth/2, 0, 6.283); ctx.fill(); e.stopPropagation(); });
   cv.addEventListener('pointermove', e => { if (!down || revealed) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); last = p; if (++moves % 3 === 0) sfx.scratch(); if (moves % 8 === 0) { check(); buzz(4); } });
   const up = () => { if (!down) return; down = false; check(); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -543,7 +607,7 @@ function initScratch(){
 }
 
 function reveal(){
-  if (revealed) return; revealed = true;
+  if (revealed) return; revealed = true; revealedAt = performance.now();
   $('#scratch').classList.add('gone'); sfx.win(); buzz([30,50,30,50,80]);
   const r = card.getBoundingClientRect(); burst(r.left + r.width/2, r.top + r.height*.6, 120, 15); setTimeout(() => rain(180), 250);
   setHint(cardHint, 'Tocca il codice per copiarlo');
@@ -566,10 +630,11 @@ $('#again').onclick = () => location.reload();
 
 /* ---------- modalità screenshot per test (?shot=...) ---------- */
 const shot = params.get('shot');
-if (shot) {
+if (shot === 'auto') setTimeout(openBox, 200);
+else if (shot) {
   document.querySelectorAll('*').forEach(el => el.style.transitionDuration = '0s');
   if (shot !== 'intro') {
-    opened = true; intro.classList.add('opening','gone'); intro.style.display = 'none'; main.classList.add('show'); tiltOn = true; cardHint.textContent = 'Inclina il telefono ✦ tocca la carta per girarla'; cardHint.classList.add('in');
+    opened = true; cardReady = true; intro.classList.add('opening','gone'); intro.style.display = 'none'; main.classList.add('show'); tiltOn = true; cardHint.textContent = 'Inclina il telefono ✦ tocca la carta per girarla'; cardHint.classList.add('in');
     lastInput = performance.now() + 1e9; tx = -9; ty = 5;
   }
   if (['back','revealed','letter'].includes(shot)) { flipped = true; cardInner.classList.add('flipped'); initScratch(); cardHint.textContent = 'Gratta l’oro per scoprire il codice'; }
