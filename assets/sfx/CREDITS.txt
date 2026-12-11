@@ -1,0 +1,3 @@
+﻿Suoni: tutti CC0 (pubblico dominio) da Freesound.org, rielaborati.
+tap: newagesoup (339364, 364932) - open: KenRT (392624), Breviceps (458398), PhonosUPF (490831), newagesoup (351408)
+whoosh: 60026 - flip: el_boss (571574) - reveal: Fupicat (521642) - click: Jummit (528561)
